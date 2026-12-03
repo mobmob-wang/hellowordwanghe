@@ -1,29 +1,51 @@
 // ============================================================
-// api/index.js —— Vercel Serverless Function 入口（Express 应用）
-// 功能：1) 托管静态页面 public/index.html
-//       2) 提供 /api/time 接口返回服务器当前时间
-// 说明：Vercel 自动把 api/ 目录下的文件识别为 Node 无服务器函数
+// api/index.js —— Vercel Serverless Function 入口（零依赖）
+// 路由：
+//   GET /        -> 返回 public/index.html
+//   GET /api/time-> 返回服务器当前时间 JSON
 // ============================================================
-const express = require('express');
+const http = require('http');
+const fs = require('fs');
 const path = require('path');
 
-const app = express();
+const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 
-// 静态文件托管：public 目录（相对仓库根目录）
-app.use(express.static(path.join(__dirname, '..', 'public')));
-
-// API 接口：返回服务器当前时间（北京时间）
-app.get('/api/time', (req, res) => {
+function renderTime() {
   const now = new Date();
-  res.json({
+  return {
     time: now.toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' }),
     timestamp: now.getTime()
+  };
+}
+
+function handler(req, res) {
+  const url = (req.url || '/').split('?')[0];
+
+  if (url === '/api/time') {
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify(renderTime()));
+    return;
+  }
+
+  // 其余路径一律返回首页
+  const htmlPath = path.join(PUBLIC_DIR, 'index.html');
+  fs.readFile(htmlPath, 'utf-8', (err, html) => {
+    if (err) {
+      res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('页面读取失败：' + err.message);
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end(html);
   });
-});
+}
 
-// 根路径兜底：访问 / 时返回 index.html
-app.get('/', (req, res) => {
-  res.sendFile(path.join(__dirname, '..', 'public', 'index.html'));
-});
+// 兼容两种调用方式：Vercel 直接调用导出的默认函数；本地可直接 node 启动
+module.exports = handler;
 
-module.exports = app;
+if (require.main === module) {
+  const PORT = process.env.PORT || 3000;
+  http.createServer(handler).listen(PORT, () => {
+    console.log(`✅ Hello World 服务器已启动：http://localhost:${PORT}`);
+  });
+}
